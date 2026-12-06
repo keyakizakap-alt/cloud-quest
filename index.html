@@ -1103,7 +1103,7 @@ let activeMission, stage, points, decisions;
 let records={};
 try {records=JSON.parse(localStorage.getItem('cq-field-best'))||{}} catch {}
 function missionBoard(){
- show('<label>FIELD OPERATIONS</label><h2>案件を選ぶ</h2><p>3回の判断と数値報告を担当します。予備工数は6分。資料調査に2分、判断後の追加照合に3分使えます。未確認事項は次の担当者へ引き継がれます。</p>'+missions.map((m,i)=>'<button class="answer" onclick="beginMission('+i+')"><strong>'+m.name+(i===0?'　・ 分岐演習':'')+'</strong><br><small>'+m.team+'　｜　'+(records[i]===undefined?'未挑戦':'自己ベスト '+records[i]+'/9')+'</small></button>').join(''))
+ show('<label>FIELD OPERATIONS</label><h2>案件を選ぶ</h2><p>全17案件で条件が変わります。初手で次の依頼が分岐し、同じ条件でも再挑戦できます。予備工数は6分。資料調査に2分、判断後の追加照合に3分使えます。未確認事項は次の担当者へ引き継がれます。</p>'+missions.map((m,i)=>'<button class="answer" onclick="beginMission('+i+')"><strong>'+m.name+'</strong><br><small>'+m.team+'　｜　'+(records[i]===undefined?'未挑戦':'自己ベスト '+records[i]+'/9')+'</small></button>').join(''))
 }
 const drills = {
  "限定スニーカー発売日": [
@@ -1336,8 +1336,296 @@ function saleConsequence(choice){
  }
 }
 
+const caseRoutes = {
+ "スタジアムの写真配信": [
+  "写真",
+  "編集部用の原本から、観客向けの縮小版を作った。",
+  "決勝ゴールの速報をすぐ届けたい。",
+  "未発表選手の写真が混じる可能性がある。",
+  "権利確認済みの自動判定を通った写真",
+  "編集者が掲載を承認した写真",
+  "観客「写真が少ない」",
+  "優先カットから編集者に確認を依頼",
+  "撮影時刻だけで掲載許可を推定",
+  "編集者「取り下げ指定の原本がある」",
+  "対象キーと全派生画像を突き合わせる",
+  "原本だけを非公開にして終了"
+ ],
+ "深夜の請求システム障害": [
+  "請求",
+  "DBの接続は復旧。止まった請求を再処理する。どの範囲を最初のバッチに入れる？",
+  "締め時刻が迫り、冪等キーの動作は検証済み。",
+  "決済先の応答が一部欠け、二重請求の懸念がある。",
+  "冪等キーが記録された請求",
+  "決済台帳とも突合済みの請求",
+  "経理「締め処理が進まない」",
+  "台帳照合を並列化し、未決済を順に再投入",
+  "締め時刻まで全処理を保留",
+  "利用者「同じ支払いが二行ある」",
+  "同一取引の認証と売上確定を区別して照合",
+  "問い合わせの件数だけ返金する"
+ ],
+ "朝6時の発注会議": [
+  "店舗",
+  "翌日のパンの予測ができた。各店には現行方式の発注表もある。",
+  "販促開始が迫り、検証済み予測の利用店を増やしたい。",
+  "販促内容が変わり、欠品コストの大きい店舗がある。",
+  "評価基準を通った店舗",
+  "店長が試算表まで確認した店舗",
+  "店長「私の店の予測がまだ来ない」",
+  "現行方式を渡した上で次の切替時刻を通知",
+  "空欄を需要ゼロとして渡す",
+  "商品部「特売店だけ誤差が大きい」",
+  "販促店を分けて現行方式と実績誤差を比較",
+  "全店平均だけで採用を継続"
+ ],
+ "講演アーカイブに日本語字幕を": [
+  "字幕キュー",
+  "翻訳案ができた。公開には全件の承認が必須。最初の校正バッチを編集者に渡そう。",
+  "編集班は待機中で、一次校正を早く始めたい。",
+  "製品名の誤訳が多く、編集者の再作業を減らしたい。",
+  "自動チェック済みの字幕",
+  "用語集との人手照合も済んだ字幕",
+  "編集者「作業台に字幕が届かない」",
+  "準備済みの区間から順に渡す",
+  "全編がそろうまで全員を待機",
+  "監修者「似た製品名が混在している」",
+  "該当キューを原音と用語集で照合",
+  "名称を一括置換して確定"
+ ],
+ "月末の経費精算": [
+  "申請",
+  "Textractの抽出が完了。支払い前の台帳確認に回す範囲を決める。",
+  "申請の一次登録を早く進めたい。最終承認は別工程にある。",
+  "高額申請が増え、台帳に誤った金額を持ち込みたくない。",
+  "帳票の形式検証を通った申請",
+  "金額と原本の突合済み申請",
+  "経理「未登録が多すぎる」",
+  "支払期限の近い申請から照合担当へ割り当てる",
+  "急ぎの申請だけIDなしで仮登録",
+  "審査員「通貨と小数点が不自然」",
+  "原本の通貨・金額と読取位置を照合",
+  "金額を一律に100分の1にする"
+ ],
+ "配車アプリの朝のリリース": [
+  "営業所",
+  "旧版は稼働中。新版を営業所単位で試験配信する。",
+  "互換性は確認済みで、朝の繁忙前に広い範囲の実績を取りたい。",
+  "地域別設定に差があり、影響範囲を抑えたい。",
+  "自動スモークテスト済みの営業所",
+  "現地のテスト予約も成功した営業所",
+  "運用「未切替拠点の予定が知りたい」",
+  "営業所別の検証枠を公開し順に拡大",
+  "未切替を障害件数として告知",
+  "配車係「特定地域だけ予約登録に失敗」",
+  "該当地域を旧版へ戻し版別成功率を比較",
+  "全地域のアクセス数だけを比較"
+ ],
+ "夜行列車の忘れ物窓口": [
+  "留守電",
+  "録音から下訳を作成した。担当者が折り返し前に確認する一覧を作る。",
+  "始発前の照会が多く、一次対応を早めたい。",
+  "連絡先の聞き違いが続き、誤った相手への連絡を防ぎたい。",
+  "文字起こしが完了した録音",
+  "電話番号の原音照合済み録音",
+  "駅員「未着の録音がある」",
+  "受付IDごとに未処理・処理中を表示",
+  "未着分は受付自体を取り消す",
+  "駅員「末尾の番号が聞き分けにくい」",
+  "原音の該当位置を再確認し不明なら保留",
+  "数字の候補で順番に電話する"
+ ],
+ "水族館の音声ガイド": [
+  "展示",
+  "開館前に音声を端末へ同期する。旧版はすべての端末で使える。",
+  "監修済みの新原稿を開館に合わせて広く届けたい。",
+  "固有名詞の読みを変更し、展示ごとの試聴を優先したい。",
+  "生成とファイル検証が完了した展示",
+  "飼育員の端末試聴も済んだ展示",
+  "案内係「一部だけ旧解説のまま」",
+  "版の一覧を照合して優先展示から同期",
+  "未同期の端末で旧版も削除",
+  "来館者「魚の名前の読みが違う」",
+  "該当する文を飼育員と確認し、その音声を差し替える",
+  "全展示の再生速度だけを変更"
+ ],
+ "ホテル予約の復元演習": [
+  "予約",
+  "削除直前の別DBを用意した。復元候補をフロントの確認表へ回す。",
+  "チェックイン開始が近く、候補一覧を早く届けたい。",
+  "キャンセル操作が重なり、誤復元を特に避けたい。",
+  "過去DBと本番の差分にある予約",
+  "操作履歴と部屋割りを照合済みの予約",
+  "フロント「到着客が一覧にいない」",
+  "チェックイン時刻順に差分を照合する",
+  "新しい予約として無条件に追加",
+  "担当者「取消済み予約も候補にある」",
+  "予約IDとキャンセル時刻を照合して除外",
+  "削除前DBを正として全件復元"
+ ],
+ "沿岸センサーの週報": [
+  "観測点",
+  "暫定週報を作るため、観測点ごとの集計を研究員に渡す。",
+  "嵐の速報を優先し、暫定値には明示的に印を付けられる。",
+  "校正中の観測機があり、確実な観測値だけで比較したい。",
+  "形式検証済みの観測点",
+  "校正記録まで照合済みの観測点",
+  "研究員「沿岸の空白域が大きい」",
+  "欠測域を明記し遅着分の更新予定を示す",
+  "空白域の全地点を0度で塗る",
+  "研究員「一地点だけ水温が跳ねた」",
+  "校正履歴と観測IDを確認し暫定値を区別",
+  "単純平均で異常値を隠す"
+ ],
+ "地域マラソンの速報板": [
+  "選手",
+  "計測データを暫定速報として表示する。確報は審判の承認後に出す。",
+  "ゴール直後の家族に速報を早く見せたい。",
+  "同着と再計測が増え、表示後の訂正を減らしたい。",
+  "計測フォーマットを通った選手",
+  "審判が原票も確認した選手",
+  "家族「完走したのに見つからない」",
+  "受付済み・照合中の状態を選手別に表示",
+  "見つからない選手を棄権扱いにする",
+  "審判「訂正前のタイムが戻った」",
+  "版番号で新しい原票だけを反映",
+  "最後に到着した通信を常に正とする"
+ ],
+ "出版社の共有編集室": [
+  "紙面",
+  "新しい共有ディレクトリへ紙面を移行する。旧版は読み取り専用で保持できる。",
+  "締切直前で、新環境に編集待ちの紙面をそろえたい。",
+  "同時編集が多く、競合の見逃しを減らしたい。",
+  "コピー後のハッシュ一致を確認した紙面",
+  "編集ロックと版履歴まで試した紙面",
+  "制作「担当の紙面が移行待ち」",
+  "旧版を参照可能にして移行順を共有",
+  "旧版と新版を両方書き込み可能にする",
+  "校閲「別担当の変更が消えた」",
+  "版履歴で差分を取り、担当者と統合",
+  "最終保存者のファイルだけを採用"
+ ],
+ "映画祭サイトの引っ越し": [
+  "上映ページ",
+  "新旧サイトは同じ台帳を利用。上映ページごとに新経路へ振り分けられる。",
+  "販売時刻が迫り、検証済みの新経路を早く展開したい。",
+  "認証後の戻り先に変更があり、購入不能の影響を抑えたい。",
+  "HTTP応答テストを通ったページ",
+  "テスト購入まで通ったページ",
+  "広報「上映回によって旧画面が出る」",
+  "新旧双方で購入可能か確認し切替予定を掲載",
+  "旧画面を先に停止する",
+  "来場者「ログイン後に購入画面へ戻れない」",
+  "該当経路を旧版に戻しコールバック設定を試験",
+  "トップページを繰り返し再読み込み"
+ ],
+ "家具市場の写真タグ": [
+  "商品",
+  "画像から候補タグが生成された。出品者に見せる候補一覧を準備する。",
+  "新商品の検索準備を急ぎ、出品者が候補を訂正できる。",
+  "椅子と踏み台の混同が増え、誤候補の削減を優先する。",
+  "モデルの基準を通った商品",
+  "担当者の画像確認も済んだ商品",
+  "出品者「候補がまだ届かない」",
+  "未処理カテゴリを示し手入力の入口を残す",
+  "待ち時間中の商品を出品不可にする",
+  "購入者「背景の椅子が商品扱い」",
+  "背景を含む誤検出例でカテゴリ別の適合率を測る",
+  "全画像で候補タグ数だけを増やす"
+ ],
+ "修理窓口の回答アシスタント": [
+  "照会",
+  "Bedrockの回答案を担当者へ渡す。顧客への送信は人が承認する。",
+  "同一型番の照会が集中し、回答案を早く配布したい。",
+  "地域別の保証改定が入り、規定の取り違えを防ぎたい。",
+  "該当マニュアルが検索できた照会",
+  "型番・地域・版が人手照合済みの照会",
+  "窓口「回答案を待つ人が多い」",
+  "既知の型番を優先し、保留案件に確認予定を返す",
+  "待ち時間の長い人には保証を確約",
+  "責任者「国外モデルに国内規定を引用」",
+  "型番と地域を突き合わせ、根拠不一致を専門担当へ回す",
+  "文章を丁寧に言い換えて送る"
+ ],
+ "共同研究の暗号化データ納品": [
+  "集計表",
+  "すべて契約上共有可能な集計表。受け取り先には表ごとのアクセス試験が必要だ。",
+  "契約開始日までに取得可能な表を多くそろえたい。",
+  "研究先のロール構成が変わり、権限の個別検証を優先したい。",
+  "集計・暗号化の自動検証済みの表",
+  "研究先ロールからの取得試験済みの表",
+  "研究員「予定の表がまだ届かない」",
+  "試験済み一覧と次の納品枠を共有",
+  "未検証の原本を代わりに渡す",
+  "研究員「一覧は見えるが復号できない」",
+  "対象キーと受け取りロールの復号権限を照合",
+  "S3バケット全体を公開"
+ ]
+};
+const originalCases=missions.map(m=>structuredClone(m));
+let fieldRun;
+function prepareCase(i,replay){
+ const original=originalCases[i],m=missions[i], config=caseRoutes[m.name];
+ const [unit,context,fastGoal,carefulGoal,broadSet,narrowSet]=config;
+ if(!replay){
+  const total=pick([24,36,48,60,72]), checked=pick([4,6,8,10,12]);
+  fieldRun={total,checked,automatic:total-pick([2,4,6,8]),fast:pick([true,false]),sample:pick([2,3,4]),report:pick(['先送り','先行処理','要追加照合'])};
+ }
+ const r=fieldRun;
+ m.brief=context+' 今日の優先事項：'+(r.fast?fastGoal:carefulGoal);
+ const evidence=drills[m.name];
+ evidence[0]=`運用表：全${r.total}件のうち、${broadSet}は${r.automatic}件。その内数として、${narrowSet}は${r.checked}件。`;
+ m.steps[0]=['勤務開始｜対象範囲を決める',`対象は${r.total}件（${unit}単位）。先行処理は最大${r.automatic}件。個別確認済みは${r.checked}件。どこまで着手する？`,shuffled([
+  [broadSet+'をまとめて先行処理',`先行処理は${r.automatic}件。早く届けられた一方、個別確認前のものも次工程に進んだ。`,r.fast?3:1,'wide',r.automatic],
+  [narrowSet+'だけを先行処理',`照合済みの${r.checked}件を届けた。残りは次の処理枠を待っている。`,r.fast?1:3,'narrow',r.checked],
+  ['個別確認済みに加え、追加で'+r.sample+'件を試験枠へ回す',`先行処理は${r.checked+r.sample}件。限定した範囲で未確認分の挙動を観察できる。`,2,'pilot',r.checked+r.sample]
+ ])];
+}
+function caseConsequence(choice){
+ const m=missions[activeMission], cfg=caseRoutes[m.name],r=fieldRun,pack=drills[m.name],original=originalCases[activeMission];
+ if(stage===0){
+  r.route=choice[3];r.sent=choice[4];r.pending=r.total-r.sent;r.unchecked=r.sent-r.checked;
+  const state=`先行処理 ${r.sent}件／次枠待ち ${r.pending}件／先行処理のうち個別確認前 ${r.unchecked}件。`;
+  const narrow=r.route==='narrow';
+  const [call,resolve,shortcut]=cfg.slice(narrow?6:9,narrow?9:12);
+  if(r.route==='pilot'){
+   m.steps[1]=['試験枠からの相談｜'+cfg[9],state+' 拡大前に試験結果をどう扱う？',shuffled([
+    [cfg[10]+'。試験枠で再確認してから拡大','試験枠の異常を確認し、影響を広げずに次の工程へ進めた。',3],
+    ['試験結果がそろう前に残りを全件投入','未解決の事象が後続にも及ぶ可能性が生まれた。',0],
+    ['試験枠を保留し、個別確認済みだけを継続','影響範囲は限定できたが、試験結果の判断は持ち越した。',2]
+   ])];
+  }else{
+   m.steps[1]=[call,state+' 次の一手を決めよう。',shuffled([[resolve,'担当者が対象を絞って対処できた。'+call+'という相談に対応を返した。',3],[shortcut,'相談の原因は解消せず、担当者から再確認が入った。',0],['追加処理を保留し、現状と次回の連絡時刻を伝える','状況は伝わったが、原因の確認は次の担当者に残った。',1]])];
+  }
+  pack[1]=state+' 当番メモ：'+call;
+ }else if(stage===1){
+  if(choice[2]===3){
+   const next=original.steps[2];
+   m.steps[2]=[next[0],next[1],shuffled(next[2])];
+   pack[2]=originalEvidence[m.name][2];
+  }else{
+   const narrow=r.route==='narrow', fix=cfg[narrow?7:10];
+   m.steps[2]=['交代前のエスカレーション',cfg[narrow?6:9]+'。前工程の対応だけでは解決せず、当番責任者が再対応を求めています。',shuffled([
+    [fix+'。対象記録を添えて完了を確認','残った依頼を処置し、担当者が結果を検証できた。',3],
+    ['対象と期限を記録し専門担当に引き継ぐ','追跡可能になったが、対応の完了は次の勤務に残った。',2],
+    ['最初の処理が終わったとして依頼を閉じる','未対応の依頼が見えなくなり、再問い合わせが発生した。',0]
+   ])];
+   pack[2]='引き継ぎ票：'+choice[1]+' 解決を示す照合記録は未提出。';
+  }
+  const metrics={'先送り':[r.pending,`${r.total} − ${r.sent}`],'先行処理':[r.sent,`${r.total} − ${r.pending}`],'要追加照合':[r.unchecked,`${r.sent} − ${r.checked}`]};
+  const [value,formula]=metrics[r.report];
+  pack[3]=`初回バッチの実績を集計。対象は${r.total}件、先送りは${r.pending}件。個別確認済み${r.checked}件はすべて先行処理に含む。「${r.report}」は何件？ 要追加照合は、先行処理したうち個別確認前の件数とする。`;
+  pack[4]=value;pack[5]='件';pack[6]=formula+' ＝ '+value+'件。';
+ }
+}
+const originalEvidence=structuredClone(drills);
+function caseReview(){
+ const r=fieldRun;
+ return '<h3>今回のトレードオフ</h3><p>'+missions[activeMission].brief+'<br>選んだ範囲では次枠待ち '+r.pending+'件、先行処理のうち個別確認前 '+r.unchecked+'件。広く着手すると次枠待ちは '+(r.total-r.automatic)+'件まで減ります。個別確認済みだけに絞ると確認前の処理は0件ですが、'+(r.total-r.checked)+'件が次枠待ちになります。</p>';
+}
+
 function beginMission(i,replay=false){
- if(i===0)prepareSale(replay);
+ if(i===0)prepareSale(replay);else prepareCase(i,replay);
  activeMission=i; stage=0; points=0; decisions=[];
  remaining=6; inspected=false; handover=''; drillResult=null;
  renderStage();
@@ -1356,7 +1644,7 @@ function inspectEvidence(){
 }
 function decide(i){
  const m=missions[activeMission],choice=m.steps[stage][2][i];
- if(activeMission===0)saleConsequence(choice);
+ if(activeMission===0)saleConsequence(choice);else caseConsequence(choice);
  points+=choice[2];
  decisions.push({choice,inspected,rechecked:false});
  handover=choice[1];
@@ -1388,8 +1676,8 @@ function debrief(){
  const unresolved=decisions.filter(e=>e.choice[2]<3&&!e.rechecked).length;
  const outcome=!drillResult.correct?'報告値の訂正が必要':unresolved?'要フォローで引き継ぎ':'引き継ぎ完了';
  show('<label>勤務終了　／　作戦記録</label><h2>'+outcome+'</h2><p>'+m.name+'</p><p class="brief">判断評価 '+points+'/9　｜　ランク '+(points===9?'S':points>=6?'A':points>=3?'B':'C')+'<br>残り工数 '+remaining+'分　／　未確認 '+unresolved+'件</p>'+
- (activeMission===0?'<h3>今回のトレードオフ</h3><p>'+m.brief+'<br>あなたの運用で、入場待ち '+sale.gate+'人、倉庫待ち '+sale.queue+'件。全員受付なら倉庫待ち '+((sale.demand-sale.capacity)*sale.seconds)+'件、倉庫と同じ速度で受付すれば同じ人数が入口で待ちます。</p>':'')+'<h3>報告値の照合</h3><p>提出 '+drillResult.answer+d[5]+'　／　正解 '+d[4]+d[5]+'<br>'+d[6]+'</p>'+
+ (activeMission===0?'<h3>今回のトレードオフ</h3><p>'+m.brief+'<br>あなたの運用で、入場待ち '+sale.gate+'人、倉庫待ち '+sale.queue+'件。全員受付なら倉庫待ち '+((sale.demand-sale.capacity)*sale.seconds)+'件、倉庫と同じ速度で受付すれば同じ人数が入口で待ちます。</p>':caseReview())+'<h3>報告値の照合</h3><p>提出 '+drillResult.answer+d[5]+'　／　正解 '+d[4]+d[5]+'<br>'+d[6]+'</p>'+
  decisions.map((e,i)=>'<details><summary>'+m.steps[i][0]+'　'+e.choice[2]+'/3</summary><p>'+e.choice[0]+'<br>'+e.choice[1]+'</p><p>当番資料：'+(e.inspected?'閲覧':'未閲覧')+'　／　'+(e.rechecked?'追加照合済み':e.choice[2]<3?'要フォロー':'対応済み')+'</p></details>').join('')+
- '<button class="cta" onclick="missionBoard()">案件一覧へ →</button> '+(activeMission===0?'<button onclick="beginMission(0,true)">同じ条件で別の手を試す</button> <button onclick="beginMission(0)">新しい条件で挑戦</button>':'<button onclick="beginMission(activeMission)">再挑戦</button>')+'');
+ '<button class="cta" onclick="missionBoard()">案件一覧へ →</button> <button onclick="beginMission(activeMission,true)">同じ条件で別の手を試す</button> <button onclick="beginMission(activeMission)">新しい条件で挑戦</button>');
 }
 </script></html>
