@@ -1103,7 +1103,7 @@ let activeMission, stage, points, decisions;
 let records={};
 try {records=JSON.parse(localStorage.getItem('cq-field-best'))||{}} catch {}
 function missionBoard(){
- show('<label>FIELD OPERATIONS</label><h2>案件を選ぶ</h2><p>3回の判断と数値報告を担当します。予備工数は6分。資料調査に2分、判断後の追加照合に3分使えます。未確認事項は次の担当者へ引き継がれます。</p>'+missions.map((m,i)=>'<button class="answer" onclick="beginMission('+i+')"><strong>'+m.name+'</strong><br><small>'+m.team+'　｜　'+(records[i]===undefined?'未挑戦':'自己ベスト '+records[i]+'/9')+'</small></button>').join(''))
+ show('<label>FIELD OPERATIONS</label><h2>案件を選ぶ</h2><p>3回の判断と数値報告を担当します。予備工数は6分。資料調査に2分、判断後の追加照合に3分使えます。未確認事項は次の担当者へ引き継がれます。</p>'+missions.map((m,i)=>'<button class="answer" onclick="beginMission('+i+')"><strong>'+m.name+(i===0?'　・ 分岐演習':'')+'</strong><br><small>'+m.team+'　｜　'+(records[i]===undefined?'未挑戦':'自己ベスト '+records[i]+'/9')+'</small></button>').join(''))
 }
 const drills = {
  "限定スニーカー発売日": [
@@ -1278,7 +1278,66 @@ const drills = {
  ]
 };
 let remaining, inspected, handover, drillResult;
-function beginMission(i){
+function shuffled(values){
+ const result=[...values];
+ for(let i=result.length-1;i>0;i--){
+  const j=Math.floor(Math.random()*(i+1));
+  [result[i],result[j]]=[result[j],result[i]];
+ }
+ return result;
+}
+function pick(values){return values[Math.floor(Math.random()*values.length)]}
+let sale;
+function prepareSale(replay){
+ const m=missions[0], pack=drills[m.name];
+ if(!replay){
+  const capacity=pick([10,15,20,25,30]);
+  sale={capacity,demand:capacity+pick([12,20,30,40,50]),seconds:pick([30,45,60,90]),priority:pick(['受付','出荷','両立']),incident:pick(['通信','運用']),report:pick(['倉庫待ち','入場待ち','処理済み'])};
+ }
+ const {capacity,demand,seconds,priority}=sale;
+ const target={'受付':'受付番号を全員に発行する。出荷待ちは告知すれば許容される。','出荷':'受付済み注文を倉庫に滞留させない。購入前の入場待ちは許容される。','両立':'倉庫待ちと入場待ちのうち、多い方の件数をできるだけ小さくする。'}[priority];
+ m.brief='販売責任者からの指示：'+target;
+ m.steps[0]=['発売直前｜入口の設計',`毎秒${demand}人が1件ずつ注文を希望。倉庫の処理上限は毎秒${capacity}件。この負荷が${seconds}秒間続く。開始時の待ちはゼロ、途中離脱はない。受付上限を決めよう。`,shuffled([
+ ['全員に受付番号を発行し、SQSで出荷を待つ','受付待ちはゼロ。倉庫の処理上限を超えた分は出荷待ちになった。',priority==='受付'?3:1,'open',demand],
+ ['入場を倉庫の処理能力に合わせる','受付済み注文の滞留はゼロ。枠を超えた人は購入画面の前で待っている。',priority==='出荷'?3:1,'gate',capacity],
+ ['超過分の約半分だけ受付し、残りは入場待ちにする','倉庫と購入画面の両方に待ちが生まれた。負担の大きさを二つに分けられた。',priority==='両立'?3:2,'split',capacity+Math.floor((demand-capacity)/2)]
+ ])];
+ pack[0]=`負荷試験：倉庫APIは毎秒${capacity}件で頭打ち。受付側のSQS書き込みは毎秒${demand}件まで成功。`;
+}
+function saleConsequence(choice){
+ const {demand,capacity,seconds,incident}=sale, m=missions[0], pack=drills[m.name];
+ if(stage===0){
+  const route=choice[3], accepted=choice[4]*seconds;
+  Object.assign(sale,{route,accepted,shipped:capacity*seconds,queue:accepted-capacity*seconds,gate:demand*seconds-accepted});
+  const state=`開始${seconds}秒時点：処理済み ${sale.shipped}件 ／ 倉庫待ち ${sale.queue}件 ／ 入場待ち ${sale.gate}人。`;
+  const cases={
+   open:['購入者「注文済みです。いつ出荷されますか？」','受付番号はあるが出荷時刻は未確定。サポートに渡す情報を決めよう。','キューの滞留と処理速度から目安を出し、受付と出荷を別表示','購入者が受付状況を追跡できる。処理速度が落ちたら目安の更新が必要。','受付成功を出荷完了として通知','購入者には発送済みと表示されたが、倉庫に未処理分が残った。','受付メールだけ再送する','受付番号は届いたが出荷状況が分からない。'],
+   gate:['購入希望者「なぜ買えないの？ 更新していい？」','入場待ちの再読み込みが急増。順番と受付APIをどう守る？','待機トークンで順番を保ち、次の確認時刻を案内','利用者は再読み込みで並び直さずに済み、照会の集中も抑えた。','ページ更新のたびに新しい順番を付ける','同じ人に複数の待機枠が発生し、表示人数が膨らんだ。','トップページに混雑の告知だけを出す','混雑は伝わったが、再読み込みすべきかは伝わらない。'],
+   split:['窓口「並んでいる人と注文済みの人、同じ案内でいい？」','入場待ちと出荷待ちで必要な情報が異なる。問い合わせ画面をどう変える？','待機トークンと注文IDで窓口を分け、それぞれの状態を示す','入場前の人には順番、購入済みの人には出荷状況を案内できた。','二つの待ちを合算し全員に同じ出荷時刻を示す','未購入の利用者にも発送予定が表示され、注文成立の誤解が生まれた。','窓口を一本化し担当者が口頭で振り分ける','個別に案内はできるが、担当者待ちが増えた。']
+  };
+  const [title,problem,best,good,worst,bad,partial,mixed]=cases[route];
+  m.steps[1]=[title,state+' '+problem,shuffled([[best,good,3,'controlled'],[worst,bad,0,'issue'],[partial,mixed,1,'issue']])];
+  pack[1]=state+' 受付ログは注文ID単位、入場ログは待機トークン単位。';
+ }else if(stage===1){
+  const problem=choice[3]==='issue';
+  const cases=problem?{
+   open:['窓口で同じ注文の再発送を依頼された','注文IDで受付・倉庫台帳を照合し、未確定分は保留する','同じ注文を二重に出荷せず、確認済みの状況を案内できた。','依頼のたびに別IDで出荷を再登録','初回が成功していれば二重出荷になる。'],
+   gate:['待機人数の表示に苦情が集中','同一利用者の有効トークンを照合して順序を復元する','重複枠を除き、既存の順番を保護できた。','待機列を空にして全員に再入場を依頼','先に並んだ人が順番を失った。'],
+   split:['購入前の人から「荷物が届かない」と連絡','受付台帳に注文IDがあるか照合し、待機中と購入済みを個別案内','状態の誤認を訂正し、実在する注文だけを出荷対象に戻せた。','問い合わせ人数をそのまま出荷数へ加算','未購入の人まで注文として計上された。']
+  }[sale.route]:incident==='通信'?['倉庫からの応答が途切れた','同じ注文IDで冪等に再試行し、成功確認後にメッセージを削除','初回の発送が成功済みでも二重出荷を避けられた。','再送のたびに新しい注文IDを発行','倉庫からは別注文に見え、再発送の危険が生じた。']:['交代担当者から監視方法を聞かれた','入口の待ち・最古注文の経過時間・出荷成功数を追う','利用者がどこで待つかと、出荷が進むかを区別できた。','受付サーバーのCPUだけで判断','倉庫が停止しても受付CPUの低さから見逃す可能性がある。'];
+  const [title,action,result,wrong,risk]=cases;
+  m.steps[2]=[title,problem?'前の案内で残った問題への対応を決めよう。':'案内が落ち着いたところに、新しい連絡が入った。',shuffled([[action,result,3],[wrong,risk,0],['手作業の全件確認が終わるまで案内を停止','誤案内を減らせるが、確認済みの利用者も待たされる。',1]])];
+  pack[2]=problem?'窓口記録：'+choice[1]:incident==='通信'?'倉庫ログ：応答タイムアウト。ただし発送処理の失敗は未確認。':'当番メモ：受付の成功だけでは購入前の待ちも出荷遅延も検知できない。';
+  const rate=sale.accepted/seconds;
+  const reports={'倉庫待ち':[sale.queue,`（受付 ${rate} − 出荷 ${capacity}）× ${seconds}`],'入場待ち':[sale.gate,`（希望 ${demand} − 受付 ${rate}）× ${seconds}`],'処理済み':[sale.shipped,`${capacity} × ${seconds}`]};
+  const [value,formula]=reports[sale.report];
+  pack[3]=`最初の${seconds}秒間の集計を報告。開始時は空、希望 ${demand}件/秒、選んだ受付上限 ${rate}件/秒、出荷 ${capacity}件/秒。終了時点の「${sale.report}」はいくつ？ 1人1件として計算。`;
+  pack[4]=value;pack[5]=sale.report==='入場待ち'?'人':'件';pack[6]=formula+' ＝ '+value+'。受付を広げると、同じ超過分が入口から倉庫へ移る。';
+ }
+}
+
+function beginMission(i,replay=false){
+ if(i===0)prepareSale(replay);
  activeMission=i; stage=0; points=0; decisions=[];
  remaining=6; inspected=false; handover=''; drillResult=null;
  renderStage();
@@ -1297,6 +1356,7 @@ function inspectEvidence(){
 }
 function decide(i){
  const m=missions[activeMission],choice=m.steps[stage][2][i];
+ if(activeMission===0)saleConsequence(choice);
  points+=choice[2];
  decisions.push({choice,inspected,rechecked:false});
  handover=choice[1];
@@ -1328,8 +1388,8 @@ function debrief(){
  const unresolved=decisions.filter(e=>e.choice[2]<3&&!e.rechecked).length;
  const outcome=!drillResult.correct?'報告値の訂正が必要':unresolved?'要フォローで引き継ぎ':'引き継ぎ完了';
  show('<label>勤務終了　／　作戦記録</label><h2>'+outcome+'</h2><p>'+m.name+'</p><p class="brief">判断評価 '+points+'/9　｜　ランク '+(points===9?'S':points>=6?'A':points>=3?'B':'C')+'<br>残り工数 '+remaining+'分　／　未確認 '+unresolved+'件</p>'+
- '<h3>報告値の照合</h3><p>提出 '+drillResult.answer+d[5]+'　／　正解 '+d[4]+d[5]+'<br>'+d[6]+'</p>'+
+ (activeMission===0?'<h3>今回のトレードオフ</h3><p>'+m.brief+'<br>あなたの運用で、入場待ち '+sale.gate+'人、倉庫待ち '+sale.queue+'件。全員受付なら倉庫待ち '+((sale.demand-sale.capacity)*sale.seconds)+'件、倉庫と同じ速度で受付すれば同じ人数が入口で待ちます。</p>':'')+'<h3>報告値の照合</h3><p>提出 '+drillResult.answer+d[5]+'　／　正解 '+d[4]+d[5]+'<br>'+d[6]+'</p>'+
  decisions.map((e,i)=>'<details><summary>'+m.steps[i][0]+'　'+e.choice[2]+'/3</summary><p>'+e.choice[0]+'<br>'+e.choice[1]+'</p><p>当番資料：'+(e.inspected?'閲覧':'未閲覧')+'　／　'+(e.rechecked?'追加照合済み':e.choice[2]<3?'要フォロー':'対応済み')+'</p></details>').join('')+
- '<button class="cta" onclick="missionBoard()">案件一覧へ →</button> <button onclick="beginMission(activeMission)">再挑戦</button>');
+ '<button class="cta" onclick="missionBoard()">案件一覧へ →</button> '+(activeMission===0?'<button onclick="beginMission(0,true)">同じ条件で別の手を試す</button> <button onclick="beginMission(0)">新しい条件で挑戦</button>':'<button onclick="beginMission(activeMission)">再挑戦</button>')+'');
 }
 </script></html>
